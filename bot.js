@@ -1,8 +1,9 @@
 /* PABLO ask bot. Kept apart from the page, so the page works without it.
+   Visitors can ask anything; Claude answers with full ability, and knows the page facts about PABLO.
    Two ways to answer:
    1) Inside claude.ai it uses the built-in Claude connection.
-   2) On your own site it calls your server at PABLO_BOT.endpoint (see bot-server.js).
-   With neither, it answers from the page's own text with simple keyword matching. */
+   2) On your own site it calls your Worker at PABLO_BOT.endpoint (see worker.js).
+   With neither, it answers only PABLO basics from the page's own text (keyword matching). */
 (async function () {
   var cfg = window.PABLO_BOT || {};
   var form = document.getElementById("ask");
@@ -36,16 +37,20 @@
     return out.join("\n");
   }
 
+  var history = [];
+
   function buildPrompt(question, facts) {
+    var convo = history.map(function (m) { return (m.role === "user" ? "VISITOR: " : "YOU: ") + m.text; }).join("\n");
     return [
-      "You are the assistant on the page of PABLO, an electronics business.",
-      "Answer the visitor's question using only the page facts below.",
-      "If a fact is marked (not provided) or is missing, say the owner has not added it yet. Never invent products, prices, contact details, addresses or opening hours.",
-      "Reply in the language the visitor wrote in (Arabic or English). Keep it short and in plain text, no markdown.",
+      "You are Claude, the assistant on the website of PABLO, an electronics business.",
+      "Visitors can ask you anything, not only about PABLO. Answer every question fully and helpfully, with your full ability.",
+      "Use the page facts below whenever the question is about PABLO. If a PABLO fact is marked (not provided) or is missing, say the owner has not added it yet. Never invent PABLO products, prices, contact details, addresses or opening hours.",
+      "Reply in the language the visitor wrote in (Arabic or English). Plain text only, no markdown symbols.",
       "",
       "PAGE FACTS:",
       facts,
       "",
+      convo ? "CONVERSATION SO FAR:\n" + convo + "\n" : "",
       "VISITOR QUESTION:",
       question
     ].join("\n");
@@ -102,7 +107,7 @@
     var r = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: question, facts: facts })
+      body: JSON.stringify({ question: question, facts: facts, history: history })
     });
     if (!r.ok) {
       var e = new Error("http " + r.status);
@@ -132,15 +137,23 @@
     form.scrollIntoView({ block: "end" });
 
     try {
+      var ai = !!(sample || endpoint);
       var text = await answer(question, function (t) { ans.textContent = t; });
       ans.textContent = text || "No answer came back. Try again.";
+      if (ai && text) {
+        history.push({ role: "user", text: question }, { role: "assistant", text: text });
+        if (history.length > 20) history = history.slice(-20);
+      }
     } catch (err) {
       var code = err && err.code;
+      var arq = /[\u0600-\u06FF]/.test(question);
       if (code === "not_granted") {
         sample = null;
-        ans.textContent = localAnswer(question);
+        ans.textContent = endpoint ? (arq ? "جرّب تسأل تاني." : "Please ask again.") : localAnswer(question);
       } else if (code === "rate_limited") {
-        ans.textContent = "Too many questions right now. Try again in a minute.";
+        ans.textContent = arq ? "في أسئلة كتير دلوقتي. جرّب تاني بعد دقيقة." : "Too many questions right now. Try again in a minute.";
+      } else if (endpoint) {
+        ans.textContent = arq ? "الذكاء الاصطناعي مش متاح دلوقتي. جرّب تاني بعد شوية." : "The AI is unavailable right now. Please try again shortly.";
       } else {
         ans.textContent = localAnswer(question);
       }

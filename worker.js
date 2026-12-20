@@ -3,13 +3,24 @@
 // In Cloudflare: Settings > Variables and Secrets, add
 //   ANTHROPIC_API_KEY  (as a Secret)
 //   ALLOW_ORIGIN       https://ai-pablo-spec.github.io
+// Optional:
+//   MODEL              model name (default: claude-opus-5-5, the strongest general one)
 
 const SYSTEM =
-  "You are the assistant on the page of PABLO, an electronics business. " +
-  "Answer the visitor's question using only the page facts you are given. " +
-  "If a fact is marked (not provided) or is missing, say the owner has not added it yet. " +
-  "Never invent products, prices, contact details, addresses or opening hours. " +
-  "Reply in the language the visitor wrote in (Arabic or English). Keep it short, plain text, no markdown.";
+  "You are Claude, the assistant on the website of PABLO, an electronics business. " +
+  "Visitors can ask you anything, not only about PABLO. Answer every question fully and helpfully, " +
+  "with your full ability: explain, write, code, calculate, translate, compare, advise. " +
+  "Reply in the language the visitor writes in (Arabic, including Egyptian dialect, or English). " +
+  "You are given PAGE FACTS about PABLO below. Use them whenever the question is about PABLO. " +
+  "If a PABLO fact is marked (not provided) or is missing, say the owner has not added it yet, " +
+  "and never invent PABLO products, prices, contact details, addresses or opening hours. " +
+  "For everything else, answer from your own knowledge. " +
+  "The page shows raw text, so write plain text only: no markdown symbols such as #, ** or backticks. " +
+  "Use as much length as the question needs.";
+
+const MAX_HISTORY = 10;      // past messages kept per request
+const MAX_QUESTION = 2000;   // characters per visitor message
+const MAX_FACTS = 6000;
 
 export default {
   async fetch(request, env) {
@@ -32,9 +43,23 @@ export default {
 
     let data;
     try { data = await request.json(); } catch (e) { return reply(400); }
-    const question = String(data.question || "").slice(0, 300);
-    const facts = String(data.facts || "").slice(0, 6000);
+    const question = String(data.question || "").slice(0, MAX_QUESTION);
+    const facts = String(data.facts || "").slice(0, MAX_FACTS);
     if (!question) return reply(400);
+
+    // Rebuild the conversation: alternating user/assistant turns, starting with a user turn.
+    const turns = [];
+    const past = Array.isArray(data.history) ? data.history.slice(-MAX_HISTORY) : [];
+    for (const m of past) {
+      const role = m && m.role === "assistant" ? "assistant" : m && m.role === "user" ? "user" : null;
+      const content = m ? String(m.text || "").slice(0, MAX_QUESTION * 2) : "";
+      if (!role || !content) continue;
+      if (turns.length && turns[turns.length - 1].role === role) turns.pop();
+      turns.push({ role, content });
+    }
+    while (turns.length && turns[0].role !== "user") turns.shift();
+    if (turns.length && turns[turns.length - 1].role === "user") turns.pop();
+    turns.push({ role: "user", content: question });
 
     try {
       const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -45,12 +70,13 @@ export default {
           "anthropic-version": "2023-06-01"
         },
         body: JSON.stringify({
-          model: env.MODEL || "claude-sonnet-5-5",
-          max_tokens: 400,
-          system: SYSTEM,
-          messages: [{ role: "user", content: "PAGE FACTS:\n" + facts + "\n\nVISITOR QUESTION:\n" + question }]
+          model: env.MODEL || "claude-opus-5-5",
+          max_tokens: 2000,
+          system: SYSTEM + "\n\nPAGE FACTS:\n" + facts,
+          messages: turns
         })
       });
+      if (!r.ok) return reply(r.status === 429 ? 429 : 502);
       const out = await r.json();
       const text = (out.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
       return reply(200, { text });
