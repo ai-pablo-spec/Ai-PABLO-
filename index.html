@@ -185,6 +185,8 @@ footer { margin-top: 28px; color: var(--dim); }
   </dl>
 </section>
 
+<div id="edge-chat" style="height: 600px"></div>
+
 <div id="log" aria-live="polite"></div>
 
 <form class="prompt" id="ask" hidden>
@@ -202,6 +204,16 @@ footer { margin-top: 28px; color: var(--dim); }
 
 <script src="config.js"></script>
 <script src="bot.js"></script>
+
+<link rel="stylesheet" href="https://vdk-viber-runtime-prod.bot.botpress.host/edge/webchat.css" />
+<script src="https://vdk-viber-runtime-prod.bot.botpress.host/edge/webchat.js"></script>
+<script>
+  fetch("https://vdk-viber-runtime-prod.bot.botpress.host/edge/bots/6b8bc85d-35f4-42b6-b983-44fe2b6f0094/config")
+    .then((res) => res.json())
+    .then(({ webchat }) =>
+      VdkEdgeWebchat.mount({ ...webchat, mode: "embed", baseUrl: "https://vdk-viber-runtime-prod.bot.botpress.host", botId: "6b8bc85d-35f4-42b6-b983-44fe2b6f0094", target: document.getElementById("edge-chat") })
+    )
+</script>
 
 </body>
 </html>
