@@ -182,8 +182,22 @@
   }
 
   async function answer(question, onText) {
-    try { return await bpAsk(question, onText); } catch (e) { if (e && e.code !== "no_bp" && e.code !== "no_reply") throw e; }
     var facts = pageFacts();
+    if (endpoint) {
+      try {
+        var wr = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: question, facts: facts, history: history })
+        });
+        if (wr.status === 429) { var e429 = new Error("http 429"); e429.code = "rate_limited"; throw e429; }
+        if (wr.ok) {
+          var wd = await wr.json();
+          if (wd && wd.text) return String(wd.text);
+        }
+      } catch (e) { if (e && e.code === "rate_limited") throw e; }
+    }
+    try { return await bpAsk(question, onText); } catch (e) { if (e && e.code !== "no_bp" && e.code !== "no_reply") throw e; }
     if (sample) {
       var res = await sample(buildPrompt(question, facts), {
         cache: false,
