@@ -170,6 +170,8 @@
         used[t] = (used[t] || 0) + 1;
         if (used[t] <= (base[t] || 0)) return;
         if (t === question.trim() || /^\d{1,2}:\d{2}(\s?[AaPp][Mm])?$/.test(t)) return;
+        // Widget status text is not a reply (Reconnecting…, Typing…, Connecting…).
+        if (t.length < 40 && (/(…|\.\.\.)\s*$/.test(t) || /^(re)?connect|^loading|^typing|^sending|^offline|^online|^error|^failed|^retry|^try again/i.test(t))) return;
         fresh.push(t);
       });
       var joined = fresh.join("\n");
