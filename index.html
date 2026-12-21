@@ -86,9 +86,9 @@ li::before { content: "- "; color: var(--dim); }
 @keyframes blink { 50% { opacity: 0; } }
 #log { margin-top: 28px; }
 #log p { margin: 0 0 6px; max-width: 72ch; }
-.ql { color: var(--fg); overflow-wrap: anywhere; }
+.ql { color: var(--fg); overflow-wrap: anywhere; unicode-bidi: plaintext; }
 .ql::before { content: "$ "; color: var(--accent); }
-.ans { color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 18px !important; }
+.ans { color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; margin-bottom: 18px !important; }
 .ans::before { content: "> "; color: var(--accent); }
 form.prompt { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
 form.prompt label { white-space: nowrap; color: var(--accent); font-weight: 600; }
@@ -185,7 +185,7 @@ footer { margin-top: 28px; color: var(--dim); }
   </dl>
 </section>
 
-<div id="edge-chat" style="height: 600px"></div>
+<div id="edge-chat" aria-hidden="true" style="position:fixed;left:-9999px;top:0;width:420px;height:640px;opacity:0;pointer-events:none"></div>
 
 <div id="log" aria-live="polite"></div>
 
