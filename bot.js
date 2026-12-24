@@ -1,8 +1,8 @@
 /* PABLO ask bot. Kept apart from the page, so the page works without it.
    Visitors can ask anything; Claude answers with full ability, and knows the page facts about PABLO.
-   Two ways to answer:
-   1) Inside claude.ai it uses the built-in Claude connection.
-   2) On your own site it calls your Worker at PABLO_BOT.endpoint (see worker.js).
+   How it answers:
+   1) On your own site it calls your Worker at PABLO_BOT.endpoint (see worker.js).
+   2) Inside claude.ai, with no endpoint, it uses the built-in Claude connection.
    With neither, it answers only PABLO basics from the page's own text (keyword matching). */
 (async function () {
   var cfg = window.PABLO_BOT || {};
@@ -94,112 +94,22 @@
     return ar ? "اسأل عن: PABLO إيه، المنتجات، التواصل، أو العنوان." : "Ask about: what PABLO is, products, contact, or address.";
   }
 
-  // ---- Botpress bridge: the embedded chat stays mounted but hidden; this line is the only input. ----
-  function walkRoots(root, fn) {
-    fn(root);
-    if (root.shadowRoot) walkRoots(root.shadowRoot, fn);
-    var els = root.querySelectorAll ? root.querySelectorAll("*") : [];
-    for (var i = 0; i < els.length; i++) if (els[i].shadowRoot) walkRoots(els[i].shadowRoot, fn);
-  }
-  function bpFind(selector) {
-    var host = document.getElementById("edge-chat");
-    var found = null;
-    if (!host) return null;
-    walkRoots(host, function (r) { if (!found && r.querySelector) found = r.querySelector(selector); });
-    return found;
-  }
-  function bpInput() { return bpFind("textarea, input[type=text], input:not([type]), [contenteditable=true]"); }
-  function bpTexts() {
-    var host = document.getElementById("edge-chat");
-    var counts = {}, order = [];
-    if (!host) return { counts: counts, order: order };
-    walkRoots(host, function (r) {
-      var w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT);
-      var n;
-      while ((n = w.nextNode())) {
-        var t = n.nodeValue.replace(/\s+/g, " ").trim();
-        if (!t) continue;
-        if (n.parentElement && /^(script|style)$/i.test(n.parentElement.tagName)) continue;
-        counts[t] = (counts[t] || 0) + 1;
-        order.push(t);
-      }
-    });
-    return { counts: counts, order: order };
-  }
-  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  async function bpReady(ms) {
-    var end = Date.now() + ms;
-    while (Date.now() < end) { var i = bpInput(); if (i) return i; await wait(250); }
-    return null;
-  }
-  function bpSend(inp, text) {
-    inp.focus();
-    if (inp.isContentEditable) {
-      document.execCommand("selectAll", false, null);
-      document.execCommand("insertText", false, text);
-    } else {
-      var proto = inp.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      Object.getOwnPropertyDescriptor(proto, "value").set.call(inp, text);
-      inp.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-    ["keydown", "keypress", "keyup"].forEach(function (type) {
-      inp.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, composed: true }));
-    });
-    return wait(350).then(function () {
-      var left = inp.isContentEditable ? inp.textContent : inp.value;
-      if (left && left.trim()) {
-        var btn = bpFind("button[type=submit], button[aria-label*=send i], button[aria-label*=إرسال], button[class*=send i]");
-        if (btn) btn.click();
-      }
-    });
-  }
-  async function bpAsk(question, onText) {
-    var inp = await bpReady(8000);
-    if (!inp) { var e0 = new Error("no botpress"); e0.code = "no_bp"; throw e0; }
-    var base = bpTexts().counts;
-    var host = document.getElementById("edge-chat");
-    var last = Date.now();
-    var obs = new MutationObserver(function () { last = Date.now(); });
-    walkRoots(host, function (r) { obs.observe(r, { childList: true, subtree: true, characterData: true }); });
-    await bpSend(inp, question);
-    var seen = {}, started = Date.now(), reply = "";
-    while (Date.now() - started < 45000) {
-      await wait(400);
-      var cur = bpTexts(), used = {}, fresh = [];
-      cur.order.forEach(function (t) {
-        used[t] = (used[t] || 0) + 1;
-        if (used[t] <= (base[t] || 0)) return;
-        if (t === question.trim() || /^\d{1,2}:\d{2}(\s?[AaPp][Mm])?$/.test(t)) return;
-        // Widget status text is not a reply (Reconnecting…, Typing…, Connecting…).
-        if (t.length < 40 && (/(…|\.\.\.)\s*$/.test(t) || /^(re)?connect|^loading|^typing|^sending|^offline|^online|^error|^failed|^retry|^try again/i.test(t))) return;
-        fresh.push(t);
-      });
-      var joined = fresh.join("\n");
-      if (joined && joined !== reply) { reply = joined; onText(reply); }
-      if (reply && Date.now() - last > 2500) break;
-    }
-    obs.disconnect();
-    if (!reply) { var e1 = new Error("no reply"); e1.code = "no_reply"; throw e1; }
-    return reply;
-  }
-
   async function answer(question, onText) {
     var facts = pageFacts();
     if (endpoint) {
-      try {
-        var wr = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question: question, facts: facts, history: history })
-        });
-        if (wr.status === 429) { var e429 = new Error("http 429"); e429.code = "rate_limited"; throw e429; }
-        if (wr.ok) {
-          var wd = await wr.json();
-          if (wd && wd.text) return String(wd.text);
-        }
-      } catch (e) { if (e && e.code === "rate_limited") throw e; }
+      var r = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: question, facts: facts, history: history })
+      });
+      if (!r.ok) {
+        var e = new Error("http " + r.status);
+        e.code = r.status === 429 ? "rate_limited" : "failed";
+        throw e;
+      }
+      var data = await r.json();
+      return String(data.text || "");
     }
-    try { return await bpAsk(question, onText); } catch (e) { if (e && e.code !== "no_bp" && e.code !== "no_reply") throw e; }
     if (sample) {
       var res = await sample(buildPrompt(question, facts), {
         cache: false,
@@ -207,19 +117,7 @@
       });
       return res.text;
     }
-    if (!endpoint) return localAnswer(question);
-    var r = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: question, facts: facts, history: history })
-    });
-    if (!r.ok) {
-      var e = new Error("http " + r.status);
-      e.code = r.status === 429 ? "rate_limited" : "failed";
-      throw e;
-    }
-    var data = await r.json();
-    return String(data.text || "");
+    return localAnswer(question);
   }
 
   var busy = false;
@@ -241,7 +139,7 @@
     form.scrollIntoView({ block: "end" });
 
     try {
-      var ai = !!(sample || endpoint || bpInput());
+      var ai = !!(sample || endpoint);
       var text = await answer(question, function (t) { ans.textContent = t; });
       ans.textContent = text || "No answer came back. Try again.";
       if (ai && text) {
