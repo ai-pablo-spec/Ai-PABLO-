@@ -6,6 +6,7 @@
 // The site, plus localhost for testing
 const ALLOWED = [
   'https://ai-pablo-spec.github.io',
+  'https://pablo-ai.pages.dev',
   'http://localhost:3000',
   'http://127.0.0.1:3000',
 ];
